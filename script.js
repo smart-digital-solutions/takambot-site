@@ -17,64 +17,109 @@ async function loadNotebooks() {
     const grid = document.getElementById('notebooks-grid');
     if (!grid) return;
 
+    const FALLBACK_URL = 'https://notebooklm.google.com';
+
     try {
         const res  = await fetch('notebooks.json');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const list = data.notebooks || [];
+        const list = Array.isArray(data.notebooks) ? data.notebooks : [];
 
-        if (!list.length) { grid.innerHTML = '<p class="text-xs text-gray-600">לא נמצאו מחברות.</p>'; return; }
+        grid.replaceChildren();
+        if (!list.length) {
+            const p = document.createElement('p');
+            p.className = 'text-xs text-gray-400';
+            p.textContent = 'לא נמצאו מחברות.';
+            grid.appendChild(p);
+            return;
+        }
 
-        grid.innerHTML = '';
         list.forEach((nb, i) => {
             const accentKey   = nb.accentClass || '';
             const accentClass = ACCENT_MAP[accentKey] || ACCENT_CLASSES[i % ACCENT_CLASSES.length];
+            const safeUrl     = isSafeHttpsUrl(nb.url) ? nb.url : FALLBACK_URL;
 
             const pill = document.createElement('a');
-            pill.href   = nb.url;
+            pill.href   = safeUrl;
             pill.target = '_blank';
             pill.rel    = 'noopener noreferrer';
             pill.className = `notebook-pill ${accentClass}`;
             pill.style.animationDelay = `${i * 0.07}s`;
-            pill.innerHTML = `
-                <div class="pill-label-dot">${nb.label || (i + 1)}</div>
-                <div class="pill-text">
-                    <span class="pill-title">${nb.title || nb.label}</span>
-                    <span class="pill-subtitle">${nb.subtitle || ''}</span>
-                </div>
-                <span class="pill-arrow">←</span>`;
+
+            const dot = document.createElement('div');
+            dot.className = 'pill-label-dot';
+            dot.textContent = String(nb.label || (i + 1));
+
+            const textWrap = document.createElement('div');
+            textWrap.className = 'pill-text';
+
+            const titleEl = document.createElement('span');
+            titleEl.className = 'pill-title';
+            titleEl.textContent = String(nb.title || nb.label || `מחברת ${i + 1}`);
+
+            const subEl = document.createElement('span');
+            subEl.className = 'pill-subtitle';
+            subEl.textContent = String(nb.subtitle || '');
+
+            textWrap.appendChild(titleEl);
+            textWrap.appendChild(subEl);
+
+            const arrow = document.createElement('span');
+            arrow.className = 'pill-arrow';
+            arrow.setAttribute('aria-hidden', 'true');
+            arrow.textContent = '←';
+
+            pill.appendChild(dot);
+            pill.appendChild(textWrap);
+            pill.appendChild(arrow);
 
             // Magnetic hover effect
             attachMagnetic(pill);
-            // GA Event Tracking
-            // GA Event Tracking & Delayed Navigation
-            pill.addEventListener('click', (e) => {
-                e.preventDefault();
+
+            // Fire GA4 event synchronously & allow native <a target="_blank"> navigation (never blocked by popup blockers!)
+            pill.addEventListener('click', () => {
                 if (typeof gtag === 'function') {
-                    // 1. Generic event with parameters (for standard reports)
-                    gtag('event', 'notebook_click', { 'notebook_id': nb.id || `notebook-${i}`, 'notebook_title': nb.title || nb.label });
-                    // 2. Specific event name (for instant real-time list visibility)
-                    const cleanId = (nb.id || `notebook-${i}`).replace(/-/g, '_');
+                    gtag('event', 'notebook_click', {
+                        'notebook_id': nb.id || `notebook-${i}`,
+                        'notebook_title': nb.title || nb.label
+                    });
+                    const cleanId = String(nb.id || `notebook-${i}`).replace(/-/g, '_');
                     gtag('event', `click_${cleanId}`);
                 }
-                // Delay transition to show sparkle effects
-                setTimeout(() => {
-                    window.open(nb.url, '_blank');
-                }, 350);
             });
 
             grid.appendChild(pill);
         });
     } catch (err) {
         console.warn('notebooks.json load failed:', err);
-        grid.innerHTML = `
-            <a href="https://notebooklm.google.com" target="_blank" rel="noopener noreferrer"
-               class="notebook-pill accent-cyber col-span-2"
-               onclick="if(typeof gtag === 'function') gtag('event', 'notebook_click', { 'notebook_id': 'fallback', 'notebook_title': 'NotebookLM' });">
-                <div class="pill-label-dot">📖</div>
-                <div class="pill-text"><span class="pill-title">פתחו NotebookLM</span></div>
-                <span class="pill-arrow">←</span>
-            </a>`;
+        grid.replaceChildren();
+        const fallback = document.createElement('a');
+        fallback.href = FALLBACK_URL;
+        fallback.target = '_blank';
+        fallback.rel = 'noopener noreferrer';
+        fallback.className = 'notebook-pill accent-cyber col-span-2';
+        fallback.addEventListener('click', () => {
+            if (typeof gtag === 'function') {
+                gtag('event', 'notebook_click', { 'notebook_id': 'fallback', 'notebook_title': 'NotebookLM' });
+            }
+        });
+        const dot = document.createElement('div');
+        dot.className = 'pill-label-dot';
+        dot.textContent = '📖';
+        const textWrap = document.createElement('div');
+        textWrap.className = 'pill-text';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'pill-title';
+        titleEl.textContent = 'פתחו NotebookLM';
+        textWrap.appendChild(titleEl);
+        const arrow = document.createElement('span');
+        arrow.className = 'pill-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '←';
+        fallback.appendChild(dot);
+        fallback.appendChild(textWrap);
+        fallback.appendChild(arrow);
+        grid.appendChild(fallback);
     }
 }
 
@@ -101,9 +146,14 @@ function attachMagnetic(el) {
 function initParticles() {
     const canvas = document.getElementById('particles-canvas');
     if (!canvas) return;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        canvas.style.display = 'none';
+        return;
+    }
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-    let W, H, particles = [];
+    let W, H, particles = [], rafId = null;
     function resize() {
         W = canvas.width  = window.innerWidth;
         H = canvas.height = window.innerHeight;
@@ -124,6 +174,10 @@ function initParticles() {
     }
 
     function draw() {
+        if (document.hidden) {
+            rafId = null;
+            return;
+        }
         ctx.clearRect(0, 0, W, H);
         particles.forEach(p => {
             ctx.beginPath();
@@ -137,8 +191,13 @@ function initParticles() {
             if (p.y < 0) p.y = H;
             if (p.y > H) p.y = 0;
         });
-        requestAnimationFrame(draw);
+        rafId = requestAnimationFrame(draw);
     }
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !rafId) {
+            rafId = requestAnimationFrame(draw);
+        }
+    });
     draw();
 }
 
@@ -168,14 +227,20 @@ function initNavbar() {
         nav.classList.toggle('scrolled', window.scrollY > 30);
     }, { passive: true });
 
-    document.getElementById('mobile-menu-btn')?.addEventListener('click', () => {
-        document.getElementById('mobile-menu')?.classList.toggle('hidden');
+    const menuBtn = document.getElementById('mobile-menu-btn');
+    const mobileMenu = document.getElementById('mobile-menu');
+    menuBtn?.addEventListener('click', () => {
+        if (!mobileMenu) return;
+        const isNowOpen = !mobileMenu.classList.toggle('hidden');
+        menuBtn.setAttribute('aria-expanded', isNowOpen ? 'true' : 'false');
     });
 
     // Close mobile menu on link click
     document.querySelectorAll('#mobile-menu a').forEach(a =>
-        a.addEventListener('click', () =>
-            document.getElementById('mobile-menu')?.classList.add('hidden')));
+        a.addEventListener('click', () => {
+            mobileMenu?.classList.add('hidden');
+            menuBtn?.setAttribute('aria-expanded', 'false');
+        }));
 }
 
 /* ─────────────────────────────────────────────────────────
@@ -295,7 +360,7 @@ function copyTextWithFeedback(text, anchorEl, toastMessage) {
 }
 
 function copyQuestion(btn) {
-    const text = btn.querySelector('span.text-gray-300')?.textContent?.trim();
+    const text = btn.querySelector('span.flex-1')?.textContent?.trim();
     copyTextWithFeedback(text, btn, '✅ השאלה הועתקה!');
 }
 
@@ -319,9 +384,12 @@ function initVideo() {
     const video = document.getElementById('guide-video');
     if (!video) return;
 
+    const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     video.muted = true;
-    const attemptPlay = () => video.play().catch(() => {});
-    attemptPlay();
+    if (!prefersReduced) {
+        const attemptPlay = () => video.play().catch(() => {});
+        attemptPlay();
+    }
 
     // Only unmute when the user clicks explicitly on the video itself
     const unlockAudio = () => {
@@ -455,20 +523,23 @@ async function initWeeklyChangelog() {
     let isLive = false;
     let fallbackLatestPdfUrl = '';
 
-    const csvUrl = `https://docs.google.com/spreadsheets/d/${CHANGELOG_SHEET_ID}/export?format=csv&gid=${CHANGELOG_SHEET_GID}&t=${Date.now()}`;
+    const csvUrl = `https://docs.google.com/spreadsheets/d/${CHANGELOG_SHEET_ID}/export?format=csv&gid=${CHANGELOG_SHEET_GID}&t=${Math.floor(Date.now() / 300000)}`;
     try {
-        const res = await fetch(csvUrl, { cache: 'no-store' });
+        const controller = new AbortController();
+        const timerId = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(csvUrl, { cache: 'no-store', signal: controller.signal });
+        clearTimeout(timerId);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const csvText = await res.text();
         allEntries = normalizeSheetCsvToEntries(csvText);
         if (allEntries.length > 0) isLive = true;
     } catch (err) {
-        console.warn('Live Sheet CSV fetch failed, using updates.json fallback:', err);
+        console.warn('Live Sheet CSV fetch failed or timed out, using updates.json fallback:', err);
     }
 
     if (!allEntries.length) {
         try {
-            const fb = await fetch(`updates.json?t=${Date.now()}`);
+            const fb = await fetch(`updates.json?v=${Math.floor(Date.now() / 300000)}`);
             if (fb.ok) {
                 const payload = await fb.json();
                 allEntries = payload.entries || [];
@@ -541,7 +612,46 @@ async function initWeeklyChangelog() {
         });
     }
 
-    let currentMode = 'week';
+    // Restore filter state from URL query params (shareable deep links)
+    const initParams = new URLSearchParams(window.location.search);
+    let currentMode = initParams.get('view') === 'all' ? 'all' : 'week';
+    if (initParams.get('chapter') && chapSelect) {
+        const wanted = initParams.get('chapter');
+        if (Array.from(chapSelect.options).some(o => o.value === wanted)) {
+            chapSelect.value = wanted;
+        }
+    }
+    if (initParams.get('q') && searchInput) {
+        searchInput.value = initParams.get('q');
+    }
+
+    function syncFilterButtons() {
+        const isWeek = currentMode === 'week';
+        weekBtn?.classList.toggle('active', isWeek);
+        allBtn?.classList.toggle('active', !isWeek);
+        weekBtn?.setAttribute('aria-pressed', isWeek ? 'true' : 'false');
+        allBtn?.setAttribute('aria-pressed', !isWeek ? 'true' : 'false');
+    }
+
+    function syncUrlParams() {
+        try {
+            const url = new URL(window.location.href);
+            if (currentMode === 'all') url.searchParams.set('view', 'all');
+            else url.searchParams.delete('view');
+
+            const chapVal = chapSelect?.value || 'ALL';
+            if (chapVal !== 'ALL') url.searchParams.set('chapter', chapVal);
+            else url.searchParams.delete('chapter');
+
+            const qVal = (searchInput?.value || '').trim();
+            if (qVal) url.searchParams.set('q', qVal);
+            else url.searchParams.delete('q');
+
+            window.history.replaceState(null, '', url.toString());
+        } catch (_) {}
+    }
+
+    syncFilterButtons();
 
     function renderList() {
         const query = (searchInput?.value || '').trim().toLowerCase();
@@ -560,11 +670,27 @@ async function initWeeklyChangelog() {
             return true;
         });
 
-        listEl.innerHTML = '';
+        listEl.replaceChildren();
         if (!filtered.length) {
             const empty = document.createElement('div');
-            empty.className = 'p-6 rounded-2xl bg-dark-800/40 border border-white/[0.06] text-center text-xs text-gray-400';
-            empty.textContent = 'לא נמצאו עדכונים התואמים לסינון שבחרת.';
+            empty.className = 'p-6 rounded-2xl bg-dark-800/40 border border-white/[0.06] text-center space-y-3';
+            const msg = document.createElement('p');
+            msg.className = 'text-xs text-gray-300';
+            msg.textContent = 'לא נמצאו עדכונים התואמים לסינון שבחרת.';
+            const resetBtn = document.createElement('button');
+            resetBtn.type = 'button';
+            resetBtn.className = 'min-h-[44px] px-4 py-2 rounded-xl bg-cyber-400/15 hover:bg-cyber-400/25 border border-cyber-400/35 text-xs font-bold text-cyber-200 transition-colors cursor-pointer';
+            resetBtn.textContent = '🔄 נקה סינון והצג את כל ההיסטוריה';
+            resetBtn.addEventListener('click', () => {
+                currentMode = 'all';
+                if (chapSelect) chapSelect.value = 'ALL';
+                if (searchInput) searchInput.value = '';
+                syncFilterButtons();
+                syncUrlParams();
+                renderList();
+            });
+            empty.appendChild(msg);
+            empty.appendChild(resetBtn);
             listEl.appendChild(empty);
             return;
         }
@@ -605,7 +731,7 @@ async function initWeeklyChangelog() {
             }
 
             const datesWrap = document.createElement('div');
-            datesWrap.className = 'text-[11px] text-gray-400';
+            datesWrap.className = 'text-[11px] text-gray-400 tabular-nums';
             datesWrap.textContent = item.publish_date
                 ? `${item.publish_date} (סנכרון ${item.sync_date})`
                 : `סנכרון ${item.sync_date}`;
@@ -622,7 +748,7 @@ async function initWeeklyChangelog() {
             bodyEl.className = 'text-xs sm:text-[13px] text-gray-300 leading-relaxed mb-3';
             if (item.affected_sections) {
                 const secSpan = document.createElement('strong');
-                secSpan.className = 'text-cyber-300 ml-1';
+                secSpan.className = 'text-cyber-300 me-1';
                 secSpan.textContent = `[סעיף/נספח: ${item.affected_sections}]`;
                 bodyEl.appendChild(secSpan);
             }
@@ -633,7 +759,7 @@ async function initWeeklyChangelog() {
             footRow.className = 'flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-white/[0.05]';
 
             const refEl = document.createElement('span');
-            refEl.className = 'text-[11px] text-gray-500';
+            refEl.className = 'text-[11px] text-gray-400';
             refEl.textContent = item.reference ? `אסמכתה: ${item.reference}` : '';
 
             const actionsWrap = document.createElement('div');
@@ -641,7 +767,7 @@ async function initWeeklyChangelog() {
 
             const askBtn = document.createElement('button');
             askBtn.type = 'button';
-            askBtn.className = 'min-h-[40px] px-3 py-1.5 rounded-lg bg-cyber-400/10 hover:bg-cyber-400/20 border border-cyber-400/25 text-[11px] font-bold text-cyber-300 transition-colors cursor-pointer';
+            askBtn.className = 'min-h-[44px] px-3 py-1.5 rounded-lg bg-cyber-400/10 hover:bg-cyber-400/20 border border-cyber-400/25 text-[11px] font-bold text-cyber-300 transition-colors cursor-pointer';
             askBtn.textContent = '💬 שאל את תכמבוט';
             askBtn.addEventListener('click', () => {
                 const promptText = `בהתאם לעדכון בהוראה ${item.doc_id} (${item.doc_title}${item.edition ? `, מהדורה ${item.edition}` : ''}), פרט לי בבקשה מה השתנה ב${item.affected_sections || 'הוראה'} ומה המשמעות המעשית למזמין?`;
@@ -655,13 +781,13 @@ async function initWeeklyChangelog() {
             waLink.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
             waLink.target = '_blank';
             waLink.rel = 'noopener noreferrer';
-            waLink.className = 'min-h-[40px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/25 text-[11px] font-bold text-emerald-300 transition-colors';
+            waLink.className = 'min-h-[44px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/25 text-[11px] font-bold text-emerald-300 transition-colors';
             waLink.textContent = '📤 שתף בוואטסאפ';
             actionsWrap.appendChild(waLink);
 
             const copyShareBtn = document.createElement('button');
             copyShareBtn.type = 'button';
-            copyShareBtn.className = 'min-h-[40px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-semibold text-gray-200 hover:text-white transition-colors cursor-pointer';
+            copyShareBtn.className = 'min-h-[44px] px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-semibold text-gray-200 hover:text-white transition-colors cursor-pointer';
             copyShareBtn.textContent = '📋 העתק לצוות';
             copyShareBtn.addEventListener('click', () => {
                 copyTextWithFeedback(shareText, copyShareBtn, '✅ התקציר הועתק לשיתוף בצוות!');
@@ -673,7 +799,7 @@ async function initWeeklyChangelog() {
                 linkEl.href = item.source_url;
                 linkEl.target = '_blank';
                 linkEl.rel = 'noopener noreferrer';
-                linkEl.className = 'min-h-[40px] inline-flex items-center px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-semibold text-gray-300 hover:text-white transition-colors';
+                linkEl.className = 'min-h-[44px] inline-flex items-center px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-semibold text-gray-300 hover:text-white transition-colors';
                 linkEl.textContent = item.source_url.includes('drive.google.com')
                     ? '📥 לדוח (PDF)'
                     : '🌐 לאתר התכ"ם הרשמי';
@@ -693,18 +819,18 @@ async function initWeeklyChangelog() {
 
     weekBtn?.addEventListener('click', () => {
         currentMode = 'week';
-        weekBtn.classList.add('active');
-        allBtn?.classList.remove('active');
+        syncFilterButtons();
+        syncUrlParams();
         renderList();
     });
     allBtn?.addEventListener('click', () => {
         currentMode = 'all';
-        allBtn.classList.add('active');
-        weekBtn?.classList.remove('active');
+        syncFilterButtons();
+        syncUrlParams();
         renderList();
     });
-    chapSelect?.addEventListener('change', renderList);
-    searchInput?.addEventListener('input', renderList);
+    chapSelect?.addEventListener('change', () => { syncUrlParams(); renderList(); });
+    searchInput?.addEventListener('input', () => { syncUrlParams(); renderList(); });
 
     renderList();
 
@@ -743,29 +869,55 @@ function initWhatsNewPopup({ latestSync, weekCount, uniqueDocs, totalCount }) {
     const laterBtn  = document.getElementById('wn-later-btn');
     const goBtn     = document.getElementById('wn-go-updates');
     const pdfBtn    = document.getElementById('wn-pdf-link');
+    let prevFocusedEl = null;
 
-    function dismissModal() {
+    function getModalFocusable() {
+        return Array.from(
+            modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+        );
+    }
+
+    function dismissModal(restoreFocus = true) {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
-        document.removeEventListener('keydown', onEscKey);
+        document.removeEventListener('keydown', onModalKeyDown);
         try { localStorage.setItem(WHATS_NEW_STORAGE_KEY, latestSync); } catch (_) {}
+        if (restoreFocus && prevFocusedEl && typeof prevFocusedEl.focus === 'function') {
+            prevFocusedEl.focus();
+        }
     }
 
-    function onEscKey(e) {
-        if (e.key === 'Escape') dismissModal();
+    function onModalKeyDown(e) {
+        if (e.key === 'Escape') {
+            dismissModal(true);
+            return;
+        }
+        if (e.key === 'Tab') {
+            const focusables = getModalFocusable();
+            if (!focusables.length) return;
+            const first = focusables[0];
+            const last  = focusables[focusables.length - 1];
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
+        }
     }
 
-    closeBtn?.addEventListener('click', dismissModal);
-    laterBtn?.addEventListener('click', dismissModal);
-    pdfBtn?.addEventListener('click', dismissModal);
+    closeBtn?.addEventListener('click', () => dismissModal(true));
+    laterBtn?.addEventListener('click', () => dismissModal(true));
+    pdfBtn?.addEventListener('click', () => dismissModal(false));
     modal.addEventListener('click', (e) => {
-        if (e.target === modal) dismissModal();
+        if (e.target === modal) dismissModal(true);
     });
 
-    goBtn?.addEventListener('click', (e) => {
+    goBtn?.addEventListener('click', () => {
         const rect = goBtn.getBoundingClientRect();
         spawnSparkles(rect.left + rect.width / 2, rect.top + rect.height / 2, 12);
-        dismissModal();
+        dismissModal(false);
         const updatesSection = document.getElementById('updates');
         if (updatesSection) {
             updatesSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -776,9 +928,10 @@ function initWhatsNewPopup({ latestSync, weekCount, uniqueDocs, totalCount }) {
     });
 
     setTimeout(() => {
+        prevFocusedEl = document.activeElement;
         modal.classList.remove('hidden');
         modal.classList.add('flex');
-        document.addEventListener('keydown', onEscKey);
+        document.addEventListener('keydown', onModalKeyDown);
         goBtn?.focus();
     }, forcePreview ? 150 : 850);
 }
@@ -812,7 +965,11 @@ function initScrollTopButton() {
     const btn = document.getElementById('scroll-top-btn');
     if (!btn) return;
     const toggle = () => {
-        btn.classList.toggle('is-visible', window.scrollY > 420);
+        const visible = window.scrollY > 420;
+        btn.classList.toggle('is-visible', visible);
+        btn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        if (visible) btn.removeAttribute('inert');
+        else btn.setAttribute('inert', '');
     };
     window.addEventListener('scroll', toggle, { passive: true });
     toggle();

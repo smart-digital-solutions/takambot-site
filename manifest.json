@@ -1,0 +1,18 @@
+{
+  "name": "תכמבוט (TakamBot) — בוט חכם להוראות התכ\"ם",
+  "short_name": "תכמבוט",
+  "description": "מאגר חכם לשאילת שאלות בשפה חופשית ומעקב שבועי אחר הוראות התכ\"ם של משרד האוצר.",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "icons": [
+    {
+      "src": "robot_logo.jpg",
+      "sizes": "1024x495",
+      "type": "image/jpeg"
+    }
+  ]
+}

@@ -9,6 +9,26 @@ html { scroll-behavior: smooth; }
 ::-webkit-scrollbar-track { background: #020617; }
 ::-webkit-scrollbar-thumb { background: linear-gradient(#00d4ff, #a855f7); border-radius: 2px; }
 
+/* ── Skip to Main Content (WCAG 2.2 AA 2.4.1) ── */
+.skip-link {
+    position: fixed;
+    top: -100px;
+    right: 16px;
+    z-index: 9999;
+    padding: 10px 18px;
+    border-radius: 12px;
+    background: #00d4ff;
+    color: #020617;
+    font-weight: 800;
+    font-size: 13px;
+    text-decoration: none;
+    box-shadow: 0 8px 24px rgba(0, 212, 255, 0.35);
+    transition: top 0.2s ease;
+}
+.skip-link:focus {
+    top: 16px;
+}
+
 /* ── Base ── */
 * { box-sizing: border-box; }
 
@@ -372,7 +392,7 @@ html { scroll-behavior: smooth; }
 
 .pill-text { flex: 1; min-width: 0; }
 .pill-title    { font-size: 13px; font-weight: 700; display: block; color: #f1f5f9; }
-.pill-subtitle { font-size: 10px; color: #64748b; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill-subtitle { font-size: 11px; color: #94a3b8; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .pill-arrow {
     font-size: 12px;
@@ -496,7 +516,7 @@ html { scroll-behavior: smooth; }
     transition: border-color 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
 }
 .update-card.is-latest-week {
-    border-right: 3px solid #10b981;
+    border-inline-start: 3px solid #10b981;
 }
 .update-card:hover {
     border-color: rgba(0,212,255,0.3);
@@ -510,9 +530,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .animate-pulse, .animate-fade-in, .animate-slide-up, .orb, .scan-line, .wn-card {
+    html { scroll-behavior: auto; }
+    .animate-pulse, .animate-fade-in, .animate-slide-up, .orb, .scan-line, .wn-card,
+    .hero-gradient-text, .badge-glow, .logo-pulse, .creator-pill::before {
         animation: none !important;
         opacity: 1 !important;
+        transform: none !important;
     }
 }
 
@@ -562,11 +585,13 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 .scroll-top-btn {
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
     transform: translateY(14px);
 }
 .scroll-top-btn.is-visible {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
     transform: translateY(0);
 }
@@ -587,10 +612,6 @@ footer::before {
     width: 200px; height: 1px;
     background: linear-gradient(90deg, transparent, rgba(0,212,255,0.3), transparent);
 }
-
-/* ================================================================
-   RESPONSIVE
-   ================================================================ */
 
 /* ================================================================
    RESPONSIVE

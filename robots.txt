@@ -1,9 +1,10 @@
-# World-Class Robots.txt
+# Robots.txt — TakamBot Public Landing Page
 User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /admin/
-Disallow: /*.json$
+Disallow: /a.html
+Disallow: /b.html
 
 # Search Engine Crawlers
 User-agent: Googlebot
