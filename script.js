@@ -523,23 +523,37 @@ async function initWeeklyChangelog() {
     let isLive = false;
     let fallbackLatestPdfUrl = '';
 
-    const csvUrl = `https://docs.google.com/spreadsheets/d/${CHANGELOG_SHEET_ID}/export?format=csv&gid=${CHANGELOG_SHEET_GID}&t=${Math.floor(Date.now() / 300000)}`;
-    try {
+    const cacheBucket = Math.floor(Date.now() / 300000);
+    const liveEndpoints = [
+        // Primary: Google Visualization CSV — direct 200 OK on docs.google.com (no 307 redirect to googleusercontent.com)
+        `https://docs.google.com/spreadsheets/d/${CHANGELOG_SHEET_ID}/gviz/tq?tqx=out:csv&gid=${CHANGELOG_SHEET_GID}&_=${cacheBucket}`,
+        // Secondary: Standard Sheets CSV export
+        `https://docs.google.com/spreadsheets/d/${CHANGELOG_SHEET_ID}/export?format=csv&gid=${CHANGELOG_SHEET_GID}&t=${cacheBucket}`
+    ];
+
+    for (const url of liveEndpoints) {
         const controller = new AbortController();
-        const timerId = setTimeout(() => controller.abort(), 4000);
-        const res = await fetch(csvUrl, { cache: 'no-store', signal: controller.signal });
-        clearTimeout(timerId);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const csvText = await res.text();
-        allEntries = normalizeSheetCsvToEntries(csvText);
-        if (allEntries.length > 0) isLive = true;
-    } catch (err) {
-        console.warn('Live Sheet CSV fetch failed or timed out, using updates.json fallback:', err);
+        const timerId = setTimeout(() => controller.abort(), 8000);
+        try {
+            const res = await fetch(url, { signal: controller.signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const csvText = await res.text();
+            const parsed = normalizeSheetCsvToEntries(csvText);
+            if (parsed.length > 0) {
+                allEntries = parsed;
+                isLive = true;
+                break;
+            }
+        } catch (err) {
+            console.warn(`Live Sheet CSV fetch failed (${url}):`, err);
+        } finally {
+            clearTimeout(timerId);
+        }
     }
 
     if (!allEntries.length) {
         try {
-            const fb = await fetch(`updates.json?v=${Math.floor(Date.now() / 300000)}`);
+            const fb = await fetch(`updates.json?v=${cacheBucket}`);
             if (fb.ok) {
                 const payload = await fb.json();
                 allEntries = payload.entries || [];
